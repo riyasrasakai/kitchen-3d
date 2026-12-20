@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teal kitchen in 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4efe8;--teal:#5fc9bf}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#1b1a18;color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+header{position:fixed;top:14px;left:16px;right:16px;pointer-events:none;text-shadow:0 1px 8px #000a}
+h1{margin:0;font-size:22px;font-weight:600;line-height:1.1}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+nav{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:4px;width:max-content;max-width:calc(100% - 20px);padding:6px;border-radius:14px;background:#151412d9;backdrop-filter:blur(8px)}
+nav button{min-height:44px;padding:0 13px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+nav button:hover{background:#ffffff1a}
+nav button[aria-pressed=true]{background:var(--teal);color:#0d2a27}
+nav button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:14px;opacity:.8}
+</style>
+<canvas id="c"></canvas>
+<div id="load">Building the kitchen…</div>
+<header><h1>Teal kitchen in 3D</h1><p>Click any door, drawer or the fridge to open it · drag to orbit · scroll or pinch to zoom</p></header>
+<nav id="views" aria-label="Camera views">
+<button data-v="photo" aria-pressed="true">Photo view</button>
+<button data-v="top" aria-pressed="false">Overhead</button>
+<button data-v="window" aria-pressed="false">Hob &amp; window</button>
+<button data-v="work" aria-pressed="false">Work area</button>
+<button data-v="shelves" aria-pressed="false">Shelves</button>
+<button data-v="fridge" aria-pressed="false">Fridge side</button>
+<button id="spin" aria-pressed="false">Spin</button>
+<button id="openAll">Open all</button>
+<button id="closeAll">Close all</button>
+</nav>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+{
+const canvas = document.getElementById('c');
+const R = new THREE.WebGLRenderer({canvas, antialias: true});
+R.setPixelRatio(Math.min(devicePixelRatio, 2));
+R.setSize(innerWidth, innerHeight, false);
+R.toneMapping = THREE.ACESFilmicToneMapping;
+R.toneMappingExposure = 1.05;
+R.shadowMap.enabled = true;
+R.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const S = new THREE.Scene();
+S.background = new THREE.Color(0x1b1a18);
+const pm = new THREE.PMREMGenerator(R);
+S.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+S.environmentIntensity = 0.45;
+
+const cam = new THREE.PerspectiveCamera(innerWidth < innerHeight ? 62 : 45, innerWidth / innerHeight, 0.05, 60);
+const ctl = new OrbitControls(cam, canvas);
+ctl.enableDamping = true;
+ctl.minDistance = 0.4;
+ctl.maxDistance = 12;
+ctl.maxPolarAngle = Math.PI * 0.495;
+ctl.autoRotateSpeed = 0.8;
+
+/* ---------- procedural textures ---------- */
+function cv(w, h, f) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  f(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function marble(base, vein, n, a) {
+  return cv(1024, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < n; i++) {
+      g.strokeStyle = vein; g.globalAlpha = a * (0.3 + Math.random() * 0.7);
+      g.lineWidth = 0.6 + Math.random() * 2.2;
+      g.beginPath();
+      let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) {
+        const nx = x + (Math.random() - 0.3) * 260, ny = y + (Math.random() - 0.5) * 160;
+        g.quadraticCurveTo((x + nx) / 2 + (Math.random() - 0.5) * 80, (y + ny) / 2 + (Math.random() - 0.5) * 80, nx, ny);
+        x = nx; y = ny;
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  });
+}
+function wood(vertical) {
+  return cv(512, 512, (g, w, h) => {
+    g.fillStyle = '#a8642f'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) {
+      const r = Math.random();
+      g.fillStyle = `rgba(${70 + r * 50},${32 + r * 22},12,${0.06 + Math.random() * 0.16})`;
+      const p = Math.random() * w, s = 1 + Math.random() * 4;
+      vertical ? g.fillRect(p, 0, s, h) : g.fillRect(0, p, w, s);
+    }
+  });
+}
+const outdoor = cv(512, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#e4f1f6'); gr.addColorStop(1, '#cfe6cf');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 520; i++) {
+    const v = Math.random();
+    g.fillStyle = `hsla(${95 + v * 35},${35 + v * 25}%,${28 + Math.random() * 30}%,${0.35 + Math.random() * 0.5})`;
+    g.beginPath(); g.arc(Math.random() * w, h * 0.15 + Math.random() * h, 6 + Math.random() * 26, 0, 7); g.fill();
+  }
+});
+
+/* ---------- materials ---------- */
+const tealM = new THREE.MeshPhysicalMaterial({color: 0x5cc6bb, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05});
+const carcM = new THREE.MeshStandardMaterial({color: 0x48a59b, roughness: 0.6});
+const graniteM = new THREE.MeshPhysicalMaterial({map: marble('#151518', '#3c3c44', 70, 0.5), roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.04});
+const darkM = new THREE.MeshStandardMaterial({color: 0x23302e, roughness: 0.8});
+const wallM = new THREE.MeshStandardMaterial({color: 0xefebe6, roughness: 0.92});
+const ceilM = new THREE.MeshStandardMaterial({color: 0xf5f3ef, roughness: 0.95});
+const splashM = new THREE.MeshPhysicalMaterial({map: marble('#ead8bd', '#b88a52', 70, 0.45), roughness: 0.25, clearcoat: 0.6});
+const floorT = marble('#f2e7d9', '#cbb597', 40, 0.35); floorT.repeat.set(2, 2);
+const woodM = new THREE.MeshStandardMaterial({map: wood(false), roughness: 0.55});
+const woodVM = new THREE.MeshStandardMaterial({map: wood(true), roughness: 0.55});
+const winWoodM = new THREE.MeshStandardMaterial({color: 0x7a3a1b, roughness: 0.45});
+const grillM = new THREE.MeshStandardMaterial({color: 0xd9d6cf, roughness: 0.5, metalness: 0.3});
+const steelM = new THREE.MeshStandardMaterial({color: 0x8b8f95, metalness: 0.9, roughness: 0.3});
+const handleM = new THREE.MeshStandardMaterial({color: 0x6c7076, metalness: 0.95, roughness: 0.2});
+const blackM = new THREE.MeshStandardMaterial({color: 0x121212, roughness: 0.35, metalness: 0.4});
+const glassBlackM = new THREE.MeshPhysicalMaterial({color: 0x050505, roughness: 0.05, clearcoat: 1});
+const ledM = new THREE.MeshBasicMaterial({color: 0xffc47a});
+const bulbM = new THREE.MeshBasicMaterial({color: 0xfff3dc});
+const potM = new THREE.MeshStandardMaterial({color: 0xf3f0ea, roughness: 0.5});
+const copperM = new THREE.MeshStandardMaterial({color: 0xa0522d, roughness: 0.4, metalness: 0.5});
+const leafM = new THREE.MeshStandardMaterial({color: 0x4f8a3a, roughness: 0.7});
+const glassM = new THREE.MeshPhysicalMaterial({color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.05});
+
+/* ---------- helpers ---------- */
+function box(w, h, d, m, x, y, z, sh = true) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = true; S.add(o); return o;
+}
+function plane(w, h, m, x, y, z, ry = 0, rx = 0) {
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  o.position.set(x, y, z); o.rotation.set(rx, ry, 0); o.receiveShadow = true; S.add(o); return o;
+}
+/* ---------- opening doors & drawers ----------
+   Each cabinet cell is a local frame: face at z=0, inside towards -z, local x along the face. */
+const innerM = new THREE.MeshStandardMaterial({color: 0xe9e6e0, roughness: 0.75});
+const fridgeInM = new THREE.MeshStandardMaterial({color: 0xf6f8fa, roughness: 0.4});
+const shelfGlassM = new THREE.MeshPhysicalMaterial({color: 0xdff3f5, transparent: true, opacity: 0.4, roughness: 0.05});
+const parts = [], clickables = [];
+const ROT = {'z1': 0, 'z-1': Math.PI, 'x1': Math.PI / 2, 'x-1': -Math.PI / 2};
+// does local +x point along increasing world coordinate?
+const PLUS = {'z1': true, 'z-1': false, 'x1': false, 'x-1': true};
+function frame(axis, sign, c, yc, face) {
+  const g = new THREE.Group(); g.rotation.y = ROT[axis + sign];
+  if (axis === 'z') g.position.set(c, yc, face); else g.position.set(face, yc, c);
+  S.add(g); return g;
+}
+function lbox(g, w, h, d, m, x, y, z, sh = true) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = true; g.add(o); return o;
+}
+function compartment(g, W, h, d, m = innerM, shelf = false) {
+  const t = 0.012;
+  lbox(g, W, h, t, m, 0, 0, -d + t / 2);
+  lbox(g, t, h, d, m, -W / 2 + t / 2, 0, -d / 2);
+  lbox(g, t, h, d, m, W / 2 - t / 2, 0, -d / 2);
+  lbox(g, W, t, d, m, 0, -h / 2 + t / 2, -d / 2);
+  lbox(g, W, t, d, m, 0, h / 2 - t / 2, -d / 2);
+  if (shelf) lbox(g, W - 2 * t, t, d - t, m, 0, 0, -d / 2 - t / 2);
+}
+function addDoor(g, W, h, hingeLeft, m = tealM, open = 1.75) {
+  const u = hingeLeft ? 1 : -1;
+  const p = new THREE.Group(); p.position.set(-u * (W / 2 - 0.004), 0, 0.011); g.add(p);
+  const door = lbox(p, W - 0.008, h - 0.008, 0.02, m, u * (W / 2 - 0.004), 0, 0);
+  const part = {type: 'door', obj: p, u, open, t: 0, target: 0};
+  door.userData.part = part; clickables.push(door); parts.push(part);
+  return {p, part, u};
+}
+function addDrawer(g, W, h, d, m = tealM, inner = innerM) {
+  const p = new THREE.Group(); g.add(p);
+  const f = lbox(p, W - 0.008, h - 0.008, 0.02, m, 0, 0, 0.011);
+  const D = d - 0.06, iw = W - 0.06, ih = h - 0.12, yb = -h / 2 + 0.05;
+  lbox(p, iw, 0.012, D, inner, 0, yb, -D / 2);
+  lbox(p, 0.012, ih, D, inner, -iw / 2, yb + ih / 2, -D / 2);
+  lbox(p, 0.012, ih, D, inner, iw / 2, yb + ih / 2, -D / 2);
+  lbox(p, iw, ih, 0.012, inner, 0, yb + ih / 2, -D);
+  const part = {type: 'drawer', obj: p, dist: d * 0.7, t: 0, target: 0};
+  f.userData.part = part; clickables.push(f); parts.push(part);
+  return {p, part};
+}
+// a run of cabinet cells; rows shorter than 0.4 m become drawers, taller ones hinged doors
+function fronts(axis, a0, a1, face, sign, y0, cols, rows, d) {
+  const W = (a1 - a0) / cols, plus = PLUS[axis + sign]; let y = y0;
+  for (const h of rows) {
+    for (let i = 0; i < cols; i++) {
+      const g = frame(axis, sign, a0 + W * (i + 0.5), y + h / 2, face);
+      compartment(g, W, h, d, innerM, h > 0.5);
+      if (h < 0.4 && y < 1) addDrawer(g, W, h, d);
+      else addDoor(g, W, h, plus ? i % 2 === 0 : i % 2 === 1);
+    }
+    y += h;
+  }
+}
+function plant(x, y, z, s = 1, pot = potM) {
+  const g = new THREE.Group();
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * s, 0.045 * s, 0.1 * s, 20), pot);
+  p.position.y = 0.05 * s; g.add(p);
+  for (let i = 0; i < 8; i++) {
+    const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.04 * s, 0), leafM);
+    l.position.set((Math.random() - 0.5) * 0.09 * s, 0.12 * s + Math.random() * 0.09 * s, (Math.random() - 0.5) * 0.09 * s);
+    l.scale.y = 1.5; l.rotation.set(Math.random(), Math.random(), Math.random()); g.add(l);
+  }
+  g.position.set(x, y, z);
+  g.traverse(o => { o.castShadow = true; });
+  S.add(g);
+}
+function warm(x, y, z, i, d = 1.6) {
+  const l = new THREE.PointLight(0xffc98a, i, d, 2); l.position.set(x, y, z); S.add(l); return l;
+}
+
+const outside = [];
+/* ---------- room shell (matches the site photo) ----------
+   Kitchen interior x -1.6..2.0; the opening widens left to the pillar at x -2.2.
+   Front bulkhead beam at z ~1.12, kitchen ceiling at 3.0 m. */
+const XL = -1.6, XP = -1.76, X1 = 2.0, Z0 = -1.5, ZP = 0.45, ZO = 1.27, ZF = 3.4, H = 3.0, WX = 0.2;
+const FW = X1 - (-4.4), FXC = (X1 - 4.4) / 2, FL = ZF - Z0, FC = (ZF + Z0) / 2;
+const refl = new Reflector(new THREE.PlaneGeometry(FW, FL), {
+  textureWidth: Math.round(innerWidth * R.getPixelRatio() * 0.6),
+  textureHeight: Math.round(innerHeight * R.getPixelRatio() * 0.6),
+  color: 0x8a8a8a
+});
+refl.rotation.x = -Math.PI / 2; refl.position.set(FXC, 0, FC); S.add(refl);
+plane(FW, FL, new THREE.MeshStandardMaterial({map: floorT, roughness: 0.18, transparent: true, opacity: 0.84}), FXC, 0.002, FC, 0, -Math.PI / 2);
+floorT.repeat.set(3, 2.5);
+
+// back wall with the window opening (x WX-0.8..WX+0.8, y 0.98..1.55)
+const BW = X1 - XL, BC = (X1 + XL) / 2;
+plane(BW, 0.98, wallM, BC, 0.49, Z0);
+plane(BW, H - 1.55, wallM, BC, 1.55 + (H - 1.55) / 2, Z0);
+plane(WX - 0.8 - XL, 0.57, wallM, (XL + WX - 0.8) / 2, 1.265, Z0);
+plane(X1 - WX - 0.8, 0.57, wallM, (X1 + WX + 0.8) / 2, 1.265, Z0);
+// left kitchen wall with a doorway into the work area (z DZ0..DZ1, DH high)
+const DZ0 = 0.1, DZ1 = 0.95, DH = 2.1, UX = -3.6, UW = -1.75, UZ = 1.12;
+plane(DZ0 - Z0, H, wallM, XL, H / 2, (DZ0 + Z0) / 2, Math.PI / 2);
+plane(DZ1 - DZ0, H - DH, wallM, XL, (H + DH) / 2, (DZ0 + DZ1) / 2, Math.PI / 2);
+plane(ZO - DZ1, H, wallM, XL, H / 2, (ZO + DZ1) / 2, Math.PI / 2);
+// door reveal and wooden architrave
+box(XL - UW, DH, 0.02, wallM, (XL + UW) / 2, DH / 2, DZ0 + 0.01);
+box(XL - UW, DH, 0.02, wallM, (XL + UW) / 2, DH / 2, DZ1 - 0.01);
+box(XL - UW, 0.02, DZ1 - DZ0, wallM, (XL + UW) / 2, DH - 0.01, (DZ0 + DZ1) / 2);
+box(0.02, DH + 0.07, 0.07, woodM, XL + 0.01, (DH + 0.07) / 2, DZ0 - 0.035);
+box(0.02, DH + 0.07, 0.07, woodM, XL + 0.01, (DH + 0.07) / 2, DZ1 + 0.035);
+box(0.02, 0.07, DZ1 - DZ0 + 0.14, woodM, XL + 0.01, DH + 0.035, (DZ0 + DZ1) / 2);
+// hall wall left of the pillar, with a switch plate
+plane(XP + 4.4, H, wallM, (XP - 4.4) / 2, H / 2, ZO);
+box(0.22, 0.14, 0.012, potM, -3.4, 1.3, ZO + 0.006, false);
+// right wall and ceiling
+plane(FL, H, wallM, X1, H / 2, FC, -Math.PI / 2);
+plane(FW, FL, ceilM, FXC, H, FC, 0, Math.PI / 2);
+// window reveal
+box(1.6, 0.02, 0.22, wallM, WX, 1.56, Z0 - 0.11);
+box(0.02, 0.6, 0.22, wallM, WX - 0.81, 1.265, Z0 - 0.11);
+box(0.02, 0.6, 0.22, wallM, WX + 0.81, 1.265, Z0 - 0.11);
+
+/* ---------- window ---------- */
+const zW = Z0 - 0.09;
+box(1.6, 0.05, 0.07, winWoodM, WX, 1.525, zW);
+box(1.6, 0.05, 0.07, winWoodM, WX, 1.005, zW);
+for (const x of [-0.775, -0.39, 0, 0.39, 0.775]) box(x === 0 || Math.abs(x) > 0.7 ? 0.05 : 0.04, 0.57, 0.07, winWoodM, WX + x, 1.265, zW);
+for (const [a, b] of [[-0.75, -0.41], [-0.37, -0.025], [0.025, 0.37], [0.41, 0.75]]) {
+  for (let i = 1; i < 4; i++) box(0.01, 0.47, 0.015, grillM, WX + a + (b - a) * i / 4, 1.265, zW + 0.02, false);
+  for (let j = 1; j < 4; j++) box(b - a, 0.01, 0.015, grillM, WX + (a + b) / 2, 1.03 + 0.47 * j / 4, zW + 0.02, false);
+}
+plane(1.56, 0.5, glassM, WX, 1.265, zW - 0.01);
+outside.push(plane(4.5, 2.4, new THREE.MeshBasicMaterial({map: outdoor}), WX, 1.3, Z0 - 1.4));
+
+/* ---------- backsplash ---------- */
+plane(WX - 0.8 - XL, 0.65, splashM, (XL + WX - 0.8) / 2, 1.225, Z0 + 0.003);
+plane(X1 - WX - 0.8, 0.65, splashM, (X1 + WX + 0.8) / 2, 1.225, Z0 + 0.003);
+plane(1.6, 0.08, splashM, WX, 0.94, Z0 + 0.003);
+plane(1.4, 0.65, splashM, XL + 0.003, 1.225, -0.8, Math.PI / 2);
+plane(1.85, 0.65, splashM, X1 - 0.003, 1.225, -0.575, -Math.PI / 2);
+
+/* ---------- base cabinets ---------- */
+// back run (x -1.02..1.44), hob in the middle under the window
+box(2.46, 0.1, 0.5, darkM, 0.21, 0.05, -1.24);
+fronts('z', -1.02, 1.44, -0.94, 1, 0.1, 4, [0.3, 0.24, 0.22], 0.555);
+box(2.46, 0.04, 0.62, graniteM, 0.21, 0.88, -1.19);
+// left run (sink wall), ending just before the doorway
+box(0.58, 0.76, 0.56, carcM, -1.31, 0.48, -1.22);
+box(0.5, 0.1, 0.84, darkM, -1.33, 0.05, -0.52);
+fronts('x', -0.94, -0.1, -1.02, 1, 0.1, 2, [0.76], 0.56);
+box(0.64, 0.04, 1.42, graniteM, -1.3, 0.88, -0.8);
+box(0.6, 0.86, 0.03, woodM, -1.31, 0.43, -0.085);
+// right run
+box(0.5, 0.1, 1.85, darkM, 1.75, 0.05, -0.575);
+box(0.56, 0.76, 0.56, carcM, 1.72, 0.48, -1.22);
+fronts('x', -0.94, 0.35, 1.44, -1, 0.1, 2, [0.26, 0.26, 0.24], 0.555);
+box(0.62, 0.04, 1.85, graniteM, 1.69, 0.88, -0.575);
+
+/* ---------- peninsula: free-standing at the front, leaving a walkway to the doorway ---------- */
+{
+  const PX0 = XL, PX1 = -0.6, PZ0 = 0.6, PZ1 = 1.15, PC = (PX0 + PX1) / 2, PWd = PX1 - PX0, PZC = (PZ0 + PZ1) / 2;
+  box(PWd - 0.08, 0.1, 0.45, darkM, PC, 0.05, PZ0 + 0.27);
+  fronts('z', PX0 + 0.04, PX1 - 0.04, PZ0, -1, 0.1, 2, [0.76], PZ1 - PZ0 - 0.04);
+  box(PWd - 0.08, 0.82, 0.01, new THREE.MeshStandardMaterial({color: 0x3a1f0e, roughness: 0.8}), PC, 0.43, PZ1 + 0.005);
+  for (let x = PX0 + 0.055; x < PX1 - 0.05; x += 0.03) box(0.022, 0.82, 0.026, woodVM, x, 0.43, PZ1 + 0.02);
+  box(0.04, 0.86, PZ1 - PZ0 + 0.06, woodM, PX1 - 0.02, 0.43, PZC + 0.03);
+  box(0.04, 0.86, PZ1 - PZ0 + 0.06, woodM, PX0 + 0.02, 0.43, PZC + 0.03);
+  box(PWd + 0.04, 0.04, PZ1 - PZ0 + 0.1, graniteM, PC, 0.88, PZC + 0.02);
+  box(PWd - 0.1, 0.012, 0.012, ledM, PC, 0.852, PZ1 + 0.045, false);
+  box(PWd - 0.1, 0.012, 0.012, ledM, PC, 0.012, PZ1 + 0.045, false);
+  warm(PC, 0.78, PZ1 + 0.17, 1.4, 1.2);
+  warm(PC, 0.08, PZ1 + 0.17, 0.9, 1.0);
+}
+
+/* ---------- pillar and front bulkhead, clad in wood ---------- */
+box(0.16, 2.6, 0.24, woodVM, XP + 0.08, 1.3, 1.15);
+box(0.01, 2.4, 0.012, ledM, XP + 0.165, 1.3, 1.2, false);
+box(X1 - XP, 0.4, 0.46, wallM, (X1 + XP) / 2, 2.8, 1.04);
+box(X1 - XP, 0.4, 0.02, woodM, (X1 + XP) / 2, 2.8, 1.28);
+box(X1 - XP, 0.02, 0.46, woodM, (X1 + XP) / 2, 2.59, 1.04);
+box(X1 - XP - 0.3, 0.01, 0.012, ledM, (X1 + XP) / 2 + 0.1, 2.575, 1.25, false);
+
+/* ---------- sink & tap ---------- */
+box(0.4, 0.006, 0.46, steelM, -1.3, 0.902, -0.45, false);
+box(0.34, 0.004, 0.4, new THREE.MeshStandardMaterial({color: 0x2a2b2e, metalness: 0.7, roughness: 0.35}), -1.3, 0.906, -0.45, false);
+{
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.3, 16), steelM); base.position.set(-1.52, 1.05, -0.45); S.add(base);
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 10, 24, Math.PI), steelM);
+  arc.position.set(-1.42, 1.2, -0.45); S.add(arc);
+  const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12), steelM); sp.position.set(-1.32, 1.175, -0.45); S.add(sp);
+  [base, arc, sp].forEach(o => o.castShadow = true);
+}
+
+/* ---------- hob & chimney hood ---------- */
+box(0.76, 0.012, 0.5, glassBlackM, WX, 0.906, -1.2, false);
+for (const x of [-0.24, 0, 0.24]) {
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.02, 24), new THREE.MeshStandardMaterial({color: 0x3a3a3a, metalness: 0.6, roughness: 0.4}));
+  b.position.set(WX + x, 0.92, -1.2); S.add(b);
+  box(0.2, 0.012, 0.012, blackM, WX + x, 0.935, -1.2, false);
+  box(0.012, 0.012, 0.2, blackM, WX + x, 0.935, -1.2, false);
+}
+box(0.32, H - 1.98, 0.26, blackM, WX, (H + 1.98) / 2, -1.37);
+box(0.9, 0.1, 0.5, blackM, WX, 1.95, -1.25);
+box(0.86, 0.006, 0.46, new THREE.MeshStandardMaterial({color: 0x555555, metalness: 0.8, roughness: 0.5}), WX, 1.898, -1.25, false);
+for (const x of [-0.28, 0.28]) box(0.05, 0.004, 0.05, bulbM, WX + x, 1.894, -1.1, false);
+warm(WX, 1.7, -1.15, 0.6, 1.2);
+
+/* ---------- fridge ---------- */
+const fridgeDoors = [];
+let fridgeLight;
+{
+  const fx = 1.27, zc = 0.85, W = 0.924, D = 0.7;
+  // steel shell
+  box(0.73, 0.02, 0.94, steelM, 1.635, 1.86, zc);
+  box(0.02, 1.84, 0.94, steelM, 1.99, 0.94, zc);
+  box(0.73, 1.84, 0.012, steelM, 1.635, 0.94, zc - 0.464);
+  box(0.73, 1.84, 0.012, steelM, 1.635, 0.94, zc + 0.464);
+  box(0.73, 0.04, 0.94, darkM, 1.635, 0.02, zc);
+  // fresh-food section with glass shelves
+  const g = frame('x', -1, zc, 1.3, fx);
+  compartment(g, W - 0.03, 1.1, D, fridgeInM);
+  for (const y of [-0.28, 0.02, 0.3]) lbox(g, W - 0.06, 0.008, D - 0.05, shelfGlassM, 0, y, -D / 2, false);
+  lbox(g, W - 0.08, 0.16, D - 0.1, shelfGlassM, 0, -0.44, -D / 2 - 0.02, false);
+  // food on the shelves
+  const foods = [[0xe85d3a, -0.25, 0.07], [0x7cb342, -0.05, 0.06], [0xf2c94c, 0.2, 0.08], [0xffffff, 0.3, 0.11], [0x9b59b6, -0.3, 0.09]];
+  foods.forEach(([c, x, s], i) => {
+    const f = new THREE.Mesh(i % 2 ? new THREE.SphereGeometry(s / 2, 16, 12) : new THREE.CylinderGeometry(s / 2, s / 2, s * 1.6, 16), new THREE.MeshStandardMaterial({color: c, roughness: 0.5}));
+    f.position.set(x, [-0.28, 0.02, 0.3][i % 3] + (i % 2 ? s / 2 : s * 0.8) + 0.005, -D / 2); g.add(f);
+  });
+  // two French doors, hinged on the outer edges
+  for (const [dz, left] of [[-W / 4, true], [W / 4, false]]) {
+    const gd = frame('x', -1, zc + dz, 1.3, fx);
+    const {p, part, u} = addDoor(gd, W / 2, 1.1, left, steelM, 1.9);
+    fridgeDoors.push(part);
+    for (const y of [-0.35, -0.05, 0.25]) {
+      lbox(p, W / 2 - 0.08, 0.012, 0.08, fridgeInM, u * (W / 4), y, -0.05);
+      lbox(p, W / 2 - 0.08, 0.06, 0.008, shelfGlassM, u * (W / 4), y + 0.03, -0.088, false);
+    }
+    lbox(p, W / 2 - 0.04, 1.06, 0.006, fridgeInM, u * (W / 4), 0, -0.012);
+    lbox(p, 0.018, 0.62, 0.02, handleM, u * (W / 2 - 0.035), 0, 0.035);
+    if (!left) lbox(p, 0.15, 0.3, 0.006, glassBlackM, u * (W / 4), 0.08, 0.024, false);
+  }
+  // freezer drawers
+  for (const y of [0.56, 0.21]) {
+    const gd = frame('x', -1, zc, y, fx);
+    compartment(gd, W - 0.03, 0.33, D, fridgeInM);
+    const {p} = addDrawer(gd, W, 0.33, D, steelM, fridgeInM);
+    lbox(p, 0.6, 0.018, 0.02, handleM, 0, 0.12, 0.035);
+  }
+  fridgeLight = new THREE.PointLight(0xe8f4ff, 0, 1.4, 2);
+  fridgeLight.position.set(1.62, 1.6, zc); S.add(fridgeLight);
+}
+
+
+
+/* ---------- upper cabinets & lofts (where the concrete lofts are) ---------- */
+// above the fridge, up to the bulkhead
+fronts('x', 0.38, 1.32, 1.4, -1, 1.95, 2, [0.65], 0.58);
+box(0.6, 0.4, 0.5, wallM, 1.7, 2.8, 0.63);
+// right wall: open cubbies by the window, doors in front, loft doors on top
+fronts('x', -0.9, 0.38, 1.67, -1, 1.55, 2, [0.55, 0.55], 0.32);
+fronts('x', -1.5, 0.38, 1.67, -1, 2.65, 3, [0.34], 0.32);
+function cubbies(xIn, xBack, z0, z1, side) {
+  const d = Math.abs(xIn - xBack), xc = (xIn + xBack) / 2, zc = (z0 + z1) / 2, w = z1 - z0;
+  box(0.02, 1.1, w, woodVM, xBack + side * 0.01, 2.1, zc);
+  for (const z of [z0 + 0.015, zc, z1 - 0.015]) box(d, 1.1, 0.03, woodM, xc, 2.1, z);
+  for (const y of [1.565, 1.925, 2.285, 2.635]) box(d, 0.025, w, woodM, xc, y, zc);
+  for (const y of [1.565, 1.925, 2.285]) box(0.008, 0.008, w - 0.06, ledM, xBack + side * 0.025, y + 0.33, zc, false);
+  warm(xc, 1.8, zc, 0.5, 0.8); warm(xc, 2.2, zc, 0.5, 0.8);
+}
+cubbies(1.67, 2.0, -1.5, -0.9, -1);
+plant(1.84, 1.578, -1.35, 0.9); plant(1.84, 1.938, -1.05, 0.8); plant(1.84, 2.298, -1.33, 0.8);
+box(0.02, 0.01, 1.8, ledM, 1.7, 1.545, -0.56, false);
+warm(1.72, 1.42, -0.95, 0.9); warm(1.72, 1.42, -0.15, 0.9);
+// left wall: open cubbies by the window, doors in front, loft doors on top
+fronts('x', -0.85, -0.1, XL + 0.33, 1, 1.55, 2, [0.55, 0.55], 0.32);
+fronts('x', -1.5, DZ1, XL + 0.33, 1, 2.65, 4, [0.34], 0.32);
+cubbies(XL + 0.33, XL, -1.5, -0.85, 1);
+plant(XL + 0.17, 1.578, -1.33, 1); plant(XL + 0.17, 1.578, -1.02, 0.8);
+plant(XL + 0.17, 1.938, -1.18, 0.9); plant(XL + 0.17, 2.298, -1.0, 0.8);
+{
+  const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 20), potM);
+  jar.position.set(XL + 0.17, 2.358, -1.34); jar.castShadow = true; S.add(jar);
+}
+box(0.02, 0.01, 1.4, ledM, XL + 0.31, 1.545, -0.8, false);
+warm(XL + 0.25, 1.42, -1.1, 0.9); warm(XL + 0.25, 1.42, -0.4, 0.9);
+
+/* ---------- counter details ---------- */
+plant(-1.45, 0.9, -1.15, 1);
+{
+  const board = box(0.2, 0.34, 0.016, woodM, -0.8, 1.07, -1.47);
+  board.rotation.x = -0.12;
+  const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 20), potM);
+  holder.position.set(1.62, 0.97, -1.3); holder.castShadow = true; S.add(holder);
+  for (let i = 0; i < 4; i++) {
+    const u = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.26, 8), woodM);
+    u.position.set(1.62 + (i - 1.5) * 0.015, 1.1, -1.3 + (i % 2 ? 0.012 : -0.012));
+    u.rotation.z = (i - 1.5) * 0.12; S.add(u);
+    const end = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), woodM);
+    end.position.set(1.62 + (i - 1.5) * 0.035, 1.24, u.position.z); end.scale.y = 1.4; S.add(end);
+  }
+  plant(1.75, 0.9, -1.0, 1, copperM);
+  box(0.08, 0.06, 0.01, potM, -0.5, 1.12, Z0 + 0.008, false);
+  box(0.01, 0.06, 0.08, potM, X1 - 0.008, 1.12, -0.2, false);
+}
+
+/* ---------- pendants over the peninsula ---------- */
+for (const [x, z] of [[-1.35, 0.88], [-0.85, 0.88]]) {
+  const yb = 1.82;
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.13, 0.2, 32, 1, true), new THREE.MeshStandardMaterial({color: 0x111111, roughness: 0.4, metalness: 0.4, side: THREE.DoubleSide}));
+  sh.position.set(x, yb + 0.1, z); sh.castShadow = true; S.add(sh);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.07, 16), blackM); cap.position.set(x, yb + 0.235, z); S.add(cap);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.005, 8, 40), new THREE.MeshStandardMaterial({color: 0xc9a25a, metalness: 0.8, roughness: 0.3}));
+  rim.rotation.x = Math.PI / 2; rim.position.set(x, yb, z); S.add(rim);
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.12, 32), bulbM); bulb.rotation.x = Math.PI / 2; bulb.position.set(x, yb + 0.02, z); S.add(bulb);
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, H - yb - 0.27, 6), blackM); cord.position.set(x, (H + yb + 0.27) / 2, z); S.add(cord);
+  const l = new THREE.PointLight(0xffb866, 2.6, 3.2, 2); l.position.set(x, yb - 0.04, z); S.add(l);
+}
+
+/* ---------- work area behind the doorway ---------- */
+{
+  const UC = (UX + UW) / 2, UWd = UW - UX;
+  plane(UWd, H, wallM, UC, H / 2, Z0);
+  plane(UWd, H, wallM, UC, H / 2, UZ, Math.PI);
+  // shared wall, work-area side
+  plane(DZ0 - Z0, H, wallM, UW, H / 2, (DZ0 + Z0) / 2, -Math.PI / 2);
+  plane(DZ1 - DZ0, H - DH, wallM, UW, (H + DH) / 2, (DZ0 + DZ1) / 2, -Math.PI / 2);
+  plane(UZ - DZ1, H, wallM, UW, H / 2, (UZ + DZ1) / 2, -Math.PI / 2);
+  // far wall with a 2-pane window
+  const wz0 = -0.45, wz1 = 0.35, wy0 = 1.0, wy1 = 1.6, wzc = (wz0 + wz1) / 2, ww = wz1 - wz0, wh = wy1 - wy0, wyc = (wy0 + wy1) / 2;
+  plane(UZ - Z0, wy0, wallM, UX, wy0 / 2, (UZ + Z0) / 2, Math.PI / 2);
+  plane(UZ - Z0, H - wy1, wallM, UX, (H + wy1) / 2, (UZ + Z0) / 2, Math.PI / 2);
+  plane(wz0 - Z0, wh, wallM, UX, wyc, (wz0 + Z0) / 2, Math.PI / 2);
+  plane(UZ - wz1, wh, wallM, UX, wyc, (UZ + wz1) / 2, Math.PI / 2);
+  const xw = UX - 0.09;
+  box(0.07, 0.05, ww, winWoodM, xw, wy1 - 0.025, wzc);
+  box(0.07, 0.05, ww, winWoodM, xw, wy0 + 0.025, wzc);
+  for (const z of [wz0 + 0.025, wzc, wz1 - 0.025]) box(0.07, wh, 0.05, winWoodM, xw, wyc, z);
+  for (const [a, b] of [[wz0 + 0.05, wzc - 0.025], [wzc + 0.025, wz1 - 0.05]]) {
+    for (let i = 1; i < 4; i++) box(0.015, wh - 0.1, 0.01, grillM, xw + 0.02, wyc, a + (b - a) * i / 4, false);
+    for (let j = 1; j < 4; j++) box(0.015, 0.01, b - a, grillM, xw + 0.02, wy0 + 0.05 + (wh - 0.1) * j / 4, (a + b) / 2, false);
+  }
+  plane(ww, wh, glassM, xw - 0.01, wyc, wzc, Math.PI / 2);
+  box(0.22, 0.02, ww, wallM, UX - 0.11, wy1 + 0.01, wzc);
+  box(0.22, 0.02, ww, wallM, UX - 0.11, wy0 - 0.01, wzc);
+  box(0.22, wh, 0.02, wallM, UX - 0.11, wyc, wz0 - 0.01);
+  box(0.22, wh, 0.02, wallM, UX - 0.11, wyc, wz1 + 0.01);
+  outside.push(plane(4, 2.4, new THREE.MeshBasicMaterial({map: outdoor}), UX - 1.3, 1.3, wzc, Math.PI / 2));
+  // counters along the back wall and the window wall
+  const ux1 = UX + 0.56;
+  box(UW - ux1, 0.1, 0.5, darkM, (ux1 + UW) / 2, 0.05, -1.24);
+  box(0.56, 0.76, 0.56, carcM, UX + 0.28, 0.48, -1.22);
+  fronts('z', ux1, UW, -0.94, 1, 0.1, 2, [0.76], 0.555);
+  box(UWd, 0.04, 0.62, graniteM, UC, 0.88, -1.19);
+  box(0.5, 0.1, 1.49, darkM, UX + 0.31, 0.05, -0.195);
+  fronts('x', -0.94, 0.55, ux1, 1, 0.1, 3, [0.3, 0.24, 0.22], 0.555);
+  box(0.62, 0.04, 2.05, graniteM, UX + 0.31, 0.88, -0.475);
+  // backsplash
+  plane(UWd, 0.65, splashM, UC, 1.225, Z0 + 0.003);
+  plane(wz0 - Z0, 0.65, splashM, UX + 0.003, 1.225, (wz0 + Z0) / 2, Math.PI / 2);
+  plane(0.55 - wz1, 0.65, splashM, UX + 0.003, 1.225, (0.55 + wz1) / 2, Math.PI / 2);
+  plane(ww, wy0 - 0.9, splashM, UX + 0.003, (0.9 + wy0) / 2, wzc, Math.PI / 2);
+  // open wooden shelves on the back wall
+  const sx0 = -3.0, sx1 = -2.0, sd = 0.3;
+  for (const x of [sx0, (sx0 + sx1) / 2, sx1]) box(0.03, 0.93, sd, woodM, x, 2.05, Z0 + sd / 2);
+  for (const y of [1.6, 1.9, 2.2, 2.5]) box(sx1 - sx0 + 0.03, 0.025, sd, woodM, (sx0 + sx1) / 2, y, Z0 + sd / 2);
+  for (const y of [1.6, 1.9, 2.2]) box(sx1 - sx0 - 0.04, 0.008, 0.008, ledM, (sx0 + sx1) / 2, y + 0.285, Z0 + sd - 0.02, false);
+  plant(-2.75, 1.613, -1.35, 0.9); plant(-2.25, 1.913, -1.35, 0.8); plant(-2.7, 2.213, -1.35, 0.8);
+  for (const [x, y] of [[-2.3, 1.613], [-2.18, 1.613], [-2.8, 1.913], [-2.25, 2.213]]) {
+    const j = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.13, 18), potM);
+    j.position.set(x, y + 0.065, -1.35); j.castShadow = true; S.add(j);
+  }
+  plant(UX + 0.3, 0.9, 0.4, 1);
+  warm(-2.5, 1.45, -1.3, 0.7);
+  // ceiling light
+  const dl = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), bulbM); dl.rotation.x = Math.PI / 2; dl.position.set(UC, H - 0.004, -0.3); S.add(dl);
+  const sp = new THREE.SpotLight(0xfff1dc, 10, 6, 0.9, 0.7, 2);
+  sp.position.set(UC, H - 0.02, -0.3); sp.target.position.set(UC, 0, -0.3); S.add(sp, sp.target);
+}
+
+/* ---------- lighting ---------- */
+S.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b0, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.4);
+sun.position.set(1.4, 4.4, -6); sun.target.position.set(WX, 0.6, 0.6);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 15});
+sun.shadow.bias = -0.0004;
+S.add(sun, sun.target);
+// ceiling downlights in the kitchen, plus the four points on the bulkhead
+for (const [x, y, z, sh] of [[-0.4, H, -0.55, true], [0.9, H, -0.55, true], [-0.2, H, 0.45, false], [0.9, H, 0.45, false],
+  [-1.3, 2.59, 1.04, false], [-0.2, 2.59, 1.04, false], [0.7, 2.59, 1.04, false], [1.6, 2.59, 1.04, false]]) {
+  const d = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), bulbM); d.rotation.x = Math.PI / 2; d.position.set(x, y - 0.012, z); S.add(d);
+  const sp = new THREE.SpotLight(0xfff1dc, y < H ? 6 : 9, 6, 0.8, 0.7, 2);
+  sp.position.set(x, y - 0.03, z); sp.target.position.set(x, 0, z);
+  if (sh) { sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0005; }
+  S.add(sp, sp.target);
+}
+
+/* ---------- views ---------- */
+const V = {
+  photo: [[-0.7, 1.6, 4.6], [0.1, 1.3, -0.5]],
+  top: [[-1.0, 8.4, 1.9], [-1.0, 0, -0.1]],
+  work: [[-1.15, 1.65, 0.8], [-3.3, 1.25, -0.7]],
+  window: [[0.35, 1.55, 0.9], [0.2, 1.15, -1.5]],
+  shelves: [[0.6, 1.7, 0.6], [-1.5, 1.9, -1.0]],
+  fridge: [[-1.0, 1.55, 1.9], [1.5, 1.05, 0.5]]
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let anim = null;
+function go(k, instant) {
+  const [p, t] = V[k];
+  const p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
+  if (instant || reduce) { cam.position.copy(p1); ctl.target.copy(t1); anim = null; return; }
+  anim = {p0: cam.position.clone(), t0: ctl.target.clone(), p1, t1, s: performance.now()};
+}
+const btns = [...document.querySelectorAll('#views button[data-v]')];
+btns.forEach(b => b.addEventListener('click', () => {
+  btns.forEach(o => o.setAttribute('aria-pressed', o === b));
+  go(b.dataset.v);
+}));
+const spin = document.getElementById('spin');
+spin.addEventListener('click', () => {
+  ctl.autoRotate = !ctl.autoRotate;
+  spin.setAttribute('aria-pressed', ctl.autoRotate);
+});
+ctl.addEventListener('start', () => { anim = null; });
+go('photo', true);
+
+addEventListener('resize', () => {
+  cam.aspect = innerWidth / innerHeight;
+  cam.fov = innerWidth < innerHeight ? 62 : 45;
+  cam.updateProjectionMatrix();
+  R.setSize(innerWidth, innerHeight, false);
+  refl.getRenderTarget().setSize(Math.round(innerWidth * R.getPixelRatio() * 0.6), Math.round(innerHeight * R.getPixelRatio() * 0.6));
+});
+
+/* ---------- click to open ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+function pick(e) {
+  const r = canvas.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, cam);
+  const hit = ray.intersectObjects(clickables, false)[0];
+  return hit ? hit.object.userData.part : null;
+}
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; });
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down = null; return; }
+  down = null;
+  const p = pick(e);
+  if (p) p.target = p.target ? 0 : 1;
+});
+let hoverT = 0;
+canvas.addEventListener('pointermove', e => {
+  if (e.buttons || performance.now() - hoverT < 60) return;
+  hoverT = performance.now();
+  canvas.style.cursor = pick(e) ? 'pointer' : 'grab';
+});
+document.getElementById('openAll').addEventListener('click', () => parts.forEach(p => p.target = 1));
+document.getElementById('closeAll').addEventListener('click', () => parts.forEach(p => p.target = 0));
+const ease = k => k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+
+let first = true, last = performance.now();
+R.setAnimationLoop(now => {
+  const step = reduce ? 1 : Math.min(0.1, (now - last) / 650); last = now;
+  for (const p of parts) {
+    if (p.t === p.target) continue;
+    p.t += Math.sign(p.target - p.t) * Math.min(Math.abs(p.target - p.t), step);
+    const e = ease(p.t);
+    if (p.type === 'door') p.obj.rotation.y = -p.u * p.open * e;
+    else p.obj.position.z = p.dist * e;
+  }
+  fridgeLight.intensity = 1.5 * Math.max(...fridgeDoors.map(p => ease(p.t)));
+  if (anim) {
+    let k = Math.min(1, (now - anim.s) / 1100);
+    const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
+    cam.position.lerpVectors(anim.p0, anim.p1, e);
+    ctl.target.lerpVectors(anim.t0, anim.t1, e);
+    if (k >= 1) anim = null;
+  }
+  ctl.update();
+  for (const o of outside) o.visible = cam.position.y < H;
+  R.render(S, cam);
+  if (first) { first = false; document.getElementById('load').remove(); }
+});
+}
+</script>
+</body>
+</html>
